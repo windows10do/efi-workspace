@@ -94,6 +94,35 @@ EFI_STATUS GetKey(EFI_INPUT_KEY *Key)
     return gST->ConIn->ReadKeyStroke(gST->ConIn, Key);
 }
 
+/* Case-insensitive .efi extension check; avoids non-standard StriCmp. */
+BOOLEAN IsEfiFile(CHAR16 *Name)
+{
+    UINTN Length;
+    UINTN I;
+    CHAR16 Character;
+    CONST CHAR16 Extension[] = L".efi";
+
+    if (Name == NULL)
+        return FALSE;
+
+    Length = StrLen(Name);
+
+    if (Length < 4)
+        return FALSE;
+
+    for (I = 0; I < 4; I++) {
+        Character = Name[Length - 4 + I];
+
+        if (Character >= L'A' && Character <= L'Z')
+            Character = (CHAR16)(Character - L'A' + L'a');
+
+        if (Character != Extension[I])
+            return FALSE;
+    }
+
+    return TRUE;
+}
+
 /* ------------------------------------------------ */
 /* Filesystems                                       */
 /* ------------------------------------------------ */
@@ -924,15 +953,10 @@ VOID OpenSelected(VOID)
         return;
     }
 
-    if (StrLen(Entry->Name) >= 4) {
-        CHAR16 *Ext =
-            Entry->Name + StrLen(Entry->Name) - 4;
-
-        if (StriCmp(Ext, L".efi") == 0) {
-            LaunchEFI(Entry->Name);
-            RefreshFiles();
-            return;
-        }
+    if (IsEfiFile(Entry->Name)) {
+        LaunchEFI(Entry->Name);
+        RefreshFiles();
+        return;
     }
 
     EditText(Entry->Name);
@@ -1126,7 +1150,6 @@ EFI_STATUS EFIAPI UefiMain(
     EFI_STATUS Status;
     EFI_INPUT_KEY Key;
     EFI_EVENT Event;
-    UINTN Index;
     UINTN Mode;
 
     gImageHandle = ImageHandle;
