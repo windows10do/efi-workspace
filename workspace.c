@@ -24,8 +24,7 @@
 #define VISIBLE_ROWS    14
 #define EDITOR_ROWS     17
 
-EFI_HANDLE gImageHandle;
-
+extern EFI_HANDLE gImageHandle;
 EFI_GRAPHICS_OUTPUT_PROTOCOL *gGop;
 EFI_SIMPLE_POINTER_PROTOCOL *gMouse;
 
