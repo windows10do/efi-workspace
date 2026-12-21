@@ -185,10 +185,12 @@ jobs:
 
       - name: Build UEFI application
         working-directory: edk2
+        shell: bash
         run: |
-          set -euo pipefail
+          set -eo pipefail
           . .venv/bin/activate
           source edksetup.sh
+
           build \
             -p WorkspacePkg/WorkspacePkg.dsc \
             -m WorkspacePkg/Application/workspace.inf \
