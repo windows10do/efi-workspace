@@ -1,1 +1,177 @@
 
+name: Build UEFI Workspace
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            gcc \
+            uuid-dev \
+            nasm \
+            acpica-tools \
+            python3 \
+            python3-pip \
+            python3-setuptools \
+            git
+
+      - name: Download EDK II
+        run: |
+          git clone --recursive \
+            https://github.com/tianocore/edk2.git edk2
+
+      - name: Build EDK II BaseTools
+        working-directory: edk2
+        run: |
+          make -C BaseTools
+
+      - name: Discover workspace headers
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          source = Path("workspace.c").read_text()
+          include_root = Path("edk2/MdePkg/Include")
+
+          headers = re.findall(
+              r'^\s*#\s*include\s*[<"]([^>"]+)[>"]',
+              source,
+              re.MULTILINE
+          )
+
+          print("EDK II headers used by workspace.c:")
+
+          for header in headers:
+              if not any(
+                  (include_root / folder / header).is_file()
+                  for folder in ("", "X64")
+              ):
+                  raise SystemExit(
+                      f"ERROR: Header not found in MdePkg: {header}"
+                  )
+
+              print(f"  [OK] {header}")
+
+          print(f"\nTotal: {len(headers)} direct headers")
+          PY
+
+      - name: Configure EDK II
+        working-directory: edk2
+        run: |
+          export WORKSPACE="$PWD"
+          export EDK_TOOLS_PATH="$PWD/BaseTools"
+          export CONF_PATH="$PWD/Conf"
+          export PATH="$PWD/BaseTools/BinWrappers/PosixLike:$PATH"
+
+          source edksetup.sh
+
+          echo "WORKSPACE=$WORKSPACE" >> "$GITHUB_ENV"
+          echo "EDK_TOOLS_PATH=$EDK_TOOLS_PATH" >> "$GITHUB_ENV"
+          echo "CONF_PATH=$CONF_PATH" >> "$GITHUB_ENV"
+          echo "PATH=$PATH" >> "$GITHUB_ENV"
+
+      - name: Create WorkspacePkg
+        working-directory: edk2
+        run: |
+          mkdir -p WorkspacePkg/Application
+
+          cp "$GITHUB_WORKSPACE/workspace.c" \
+            WorkspacePkg/Application/workspace.c
+
+          cat > WorkspacePkg/WorkspacePkg.dec <<'EOF'
+          [Defines]
+            DEC_SPECIFICATION = 0x00010005
+            PACKAGE_NAME = WorkspacePkg
+            PACKAGE_GUID = 12345678-1234-1234-1234-123456789ABC
+            PACKAGE_VERSION = 1.0
+          EOF
+
+          cat > WorkspacePkg/Application/workspace.inf <<'EOF'
+          [Defines]
+            INF_VERSION = 0x00010005
+            BASE_NAME = workspace
+            FILE_GUID = 12345678-1234-1234-1234-123456789ABD
+            MODULE_TYPE = UEFI_APPLICATION
+            VERSION_STRING = 1.0
+            ENTRY_POINT = UefiMain
+
+          [Sources]
+            workspace.c
+
+          [Packages]
+            MdePkg/MdePkg.dec
+            WorkspacePkg/WorkspacePkg.dec
+
+          [LibraryClasses]
+            UefiApplicationEntryPoint
+            UefiLib
+            UefiBootServicesTableLib
+            MemoryAllocationLib
+            BaseMemoryLib
+            BaseLib
+            DevicePathLib
+            PrintLib
+
+          [Protocols]
+            gEfiGraphicsOutputProtocolGuid
+            gEfiSimplePointerProtocolGuid
+            gEfiSimpleFileSystemProtocolGuid
+
+          [Guids]
+            gEfiFileInfoGuid
+          EOF
+
+          cat > WorkspacePkg/WorkspacePkg.dsc <<'EOF'
+          [Defines]
+            PLATFORM_NAME = WorkspacePkg
+            PLATFORM_GUID = 12345678-1234-1234-1234-123456789ABE
+            PLATFORM_VERSION = 1.0
+            DSC_SPECIFICATION = 0x00010005
+            OUTPUT_DIRECTORY = Build/WorkspacePkg
+            SUPPORTED_ARCHITECTURES = X64
+            BUILD_TARGETS = RELEASE
+
+          !include MdePkg/MdeLibs.dsc.inc
+
+          [Components]
+            WorkspacePkg/Application/workspace.inf
+          EOF
+
+      - name: Compile workspace.efi
+        working-directory: edk2
+        run: |
+          build \
+            -p WorkspacePkg/WorkspacePkg.dsc \
+            -m WorkspacePkg/Application/workspace.inf \
+            -a X64 \
+            -t GCC5 \
+            -b RELEASE
+
+      - name: Prepare artifact
+        run: |
+          mkdir -p output
+
+          cp edk2/Build/WorkspacePkg/RELEASE_GCC5/X64/workspace.efi \
+             output/workspace.efi
+
+          ls -lh output/workspace.efi
+
+      - name: Upload workspace.efi
+        uses: actions/upload-artifact@v4
+        with:
+          name: workspace-efi
+          path: output/workspace.efi
+          if-no-files-found: error
