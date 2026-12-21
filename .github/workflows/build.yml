@@ -79,7 +79,7 @@ jobs:
 
           missing = []
 
-          print("Headers detected:")
+          print("Detected headers:")
 
           for header in headers:
               print("  " + header)
@@ -89,13 +89,11 @@ jobs:
 
           if missing:
               print("\nMissing headers:")
-
               for header in missing:
                   print("  " + header)
-
               raise SystemExit(1)
 
-          print("\nAll source headers were found.")
+          print("\nAll headers found.")
           PY
 
       - name: Prepare EDK II application package
@@ -161,6 +159,8 @@ jobs:
             SUPPORTED_ARCHITECTURES = X64
             BUILD_TARGETS = RELEASE
 
+          !include MdePkg/MdeLibs.dsc.inc
+
           [LibraryClasses]
             UefiApplicationEntryPoint|MdePkg/Library/UefiApplicationEntryPoint/UefiApplicationEntryPoint.inf
             UefiLib|MdePkg/Library/UefiLib/UefiLib.inf
@@ -180,6 +180,45 @@ jobs:
           [Components]
             WorkspacePkg/Application/workspace.inf
           EOF
+
+      - name: Verify library implementations
+        run: |
+          cd edk2
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          dsc = Path("WorkspacePkg/WorkspacePkg.dsc").read_text()
+
+          implementations = re.findall(
+              r'^\s*\w+\s*\|\s*([^#\s]+\.inf)',
+              dsc,
+              re.MULTILINE
+          )
+
+          missing = []
+
+          for implementation in implementations:
+              if not Path(implementation).is_file():
+                  missing.append(implementation)
+
+          print("Checking explicit library implementations:")
+
+          for implementation in implementations:
+              print("  " + implementation)
+
+          if not Path("MdePkg/MdeLibs.dsc.inc").is_file():
+              missing.append("MdePkg/MdeLibs.dsc.inc")
+
+          if missing:
+              print("\nMissing implementations:")
+              for item in missing:
+                  print("  " + item)
+              raise SystemExit(1)
+
+          print("\nAll explicitly mapped libraries exist.")
+          PY
 
       - name: Configure EDK II
         shell: bash
