@@ -1,4 +1,3 @@
-
 name: Build UEFI Workspace
 
 on:
@@ -15,13 +14,11 @@ jobs:
     runs-on: ubuntu-24.04
 
     steps:
-      - name: Install dependencies
+      - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
             build-essential \
-            gcc \
-            g++ \
             uuid-dev \
             nasm \
             acpica-tools \
@@ -31,85 +28,57 @@ jobs:
             git \
             libssl-dev
 
-      - name: Clone source repository
+      - name: Clone this repository
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
         run: |
-          AUTH_HEADER="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)"
+          set -euo pipefail
 
-          git -c "http.extraheader=AUTHORIZATION: basic $AUTH_HEADER" \
-            clone \
-            --depth 1 \
-            --branch "$GITHUB_REF_NAME" \
-            "https://github.com/$GITHUB_REPOSITORY.git" \
-            source
+          AUTH="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w 0)"
+          git -c "http.extraheader=AUTHORIZATION: basic ${AUTH}" \
+            clone --depth 1 --branch "$GITHUB_REF_NAME" \
+            "https://github.com/${GITHUB_REPOSITORY}.git" source
 
           test -f source/workspace.c
 
       - name: Clone EDK II
         run: |
-          git clone --depth 1 \
-            https://github.com/tianocore/edk2.git edk2
-
+          set -euo pipefail
+          git clone --depth 1 https://github.com/tianocore/edk2.git edk2
           git -C edk2 submodule update --init --depth 1
 
       - name: Install EDK II Python requirements
+        working-directory: edk2
         run: |
-          python3 -m pip install --break-system-packages \
-            -r edk2/pip-requirements.txt
+          set -euo pipefail
+          python3 -m venv .venv
+          . .venv/bin/activate
+          python -m pip install --upgrade pip
+          python -m pip install -r pip-requirements.txt
 
       - name: Build EDK II BaseTools
+        working-directory: edk2
         run: |
-          make -C edk2/BaseTools
+          set -euo pipefail
+          make -C BaseTools
 
-      - name: Verify source headers
+      - name: Create WorkspacePkg
         run: |
-          python3 - <<'PY'
-          import re
-          from pathlib import Path
+          set -euo pipefail
 
-          source = Path("source/workspace.c").read_text()
-          include_dir = Path("edk2/MdePkg/Include")
-
-          headers = re.findall(
-              r'^\s*#\s*include\s*[<"]([^>"]+)[>"]',
-              source,
-              re.MULTILINE
-          )
-
-          missing = []
-
-          print("Detected headers:")
-
-          for header in headers:
-              print("  " + header)
-
-              if not (include_dir / header).is_file():
-                  missing.append(header)
-
-          if missing:
-              print("\nMissing headers:")
-              for header in missing:
-                  print("  " + header)
-              raise SystemExit(1)
-
-          print("\nAll headers found.")
-          PY
-
-      - name: Prepare EDK II application package
-        run: |
           mkdir -p edk2/WorkspacePkg/Application
           mkdir -p edk2/WorkspacePkg/Include
 
-          cp source/workspace.c \
-            edk2/WorkspacePkg/Application/workspace.c
+          cp source/workspace.c edk2/WorkspacePkg/Application/workspace.c
 
           cat > edk2/WorkspacePkg/WorkspacePkg.dec <<'EOF'
           [Defines]
-            DEC_SPECIFICATION = 0x0001001B
-            PACKAGE_NAME = WorkspacePkg
-            PACKAGE_GUID = 8A2F19C0-8C30-4A5C-9E14-102030405060
-            PACKAGE_VERSION = 1.0
+            DEC_SPECIFICATION              = 0x0001001B
+            PACKAGE_NAME                   = WorkspacePkg
+            PACKAGE_GUID                   = 7B5B4D7A-6F1A-4A0C-9A8D-4E7F8D2A6101
+            PACKAGE_VERSION                = 1.0
 
           [Includes]
             Include
@@ -117,12 +86,12 @@ jobs:
 
           cat > edk2/WorkspacePkg/Application/workspace.inf <<'EOF'
           [Defines]
-            INF_VERSION = 0x0001001B
-            BASE_NAME = workspace
-            FILE_GUID = 8A2F19C0-8C30-4A5C-9E14-102030405061
-            MODULE_TYPE = UEFI_APPLICATION
-            VERSION_STRING = 1.0
-            ENTRY_POINT = UefiMain
+            INF_VERSION                    = 0x0001001B
+            BASE_NAME                      = workspace
+            FILE_GUID                      = 3E2A8C51-8D3B-4C71-A5D4-1A6B7C9E2034
+            MODULE_TYPE                    = UEFI_APPLICATION
+            VERSION_STRING                 = 1.0
+            ENTRY_POINT                    = UefiMain
 
           [Sources]
             workspace.c
@@ -135,6 +104,7 @@ jobs:
             UefiApplicationEntryPoint
             UefiLib
             UefiBootServicesTableLib
+            UefiRuntimeServicesTableLib
             MemoryAllocationLib
             BaseMemoryLib
             BaseLib
@@ -145,6 +115,8 @@ jobs:
             gEfiGraphicsOutputProtocolGuid
             gEfiSimplePointerProtocolGuid
             gEfiSimpleFileSystemProtocolGuid
+            gEfiLoadedImageProtocolGuid
+            gEfiDevicePathProtocolGuid
 
           [Guids]
             gEfiFileInfoGuid
@@ -152,15 +124,18 @@ jobs:
 
           cat > edk2/WorkspacePkg/WorkspacePkg.dsc <<'EOF'
           [Defines]
-            PLATFORM_NAME = WorkspacePkg
-            PLATFORM_GUID = 8A2F19C0-8C30-4A5C-9E14-102030405062
-            PLATFORM_VERSION = 1.0
-            DSC_SPECIFICATION = 0x0001001B
-            OUTPUT_DIRECTORY = Build/WorkspacePkg
-            SUPPORTED_ARCHITECTURES = X64
-            BUILD_TARGETS = RELEASE
+            PLATFORM_NAME                  = WorkspacePkg
+            PLATFORM_GUID                  = 2D5A8F10-7C3B-4E91-B6D2-8A4F1C7E5039
+            PLATFORM_VERSION               = 1.0
+            DSC_SPECIFICATION              = 0x0001001B
+            OUTPUT_DIRECTORY               = Build/WorkspacePkg
+            SUPPORTED_ARCHITECTURES        = X64
+            BUILD_TARGETS                  = DEBUG|RELEASE
+            SKUID_IDENTIFIER               = DEFAULT
 
-          !include MdePkg/MdeLibs.dsc.inc
+          [Packages]
+            MdePkg/MdePkg.dec
+            WorkspacePkg/WorkspacePkg.dec
 
           [LibraryClasses]
             UefiApplicationEntryPoint|MdePkg/Library/UefiApplicationEntryPoint/UefiApplicationEntryPoint.inf
@@ -175,6 +150,8 @@ jobs:
             DebugLib|MdePkg/Library/BaseDebugLibNull/BaseDebugLibNull.inf
             PcdLib|MdePkg/Library/BasePcdLibNull/BasePcdLibNull.inf
 
+          !include MdePkg/MdeLibs.dsc.inc
+
           [PcdsFixedAtBuild]
             gEfiMdePkgTokenSpaceGuid.PcdDebugPropertyMask|0x0
             gEfiMdePkgTokenSpaceGuid.PcdDebugPrintErrorLevel|0x80000000
@@ -183,71 +160,45 @@ jobs:
             WorkspacePkg/Application/workspace.inf
           EOF
 
-      - name: Verify library implementations
+      - name: Verify EDK II library paths
+        working-directory: edk2
         run: |
-          cd edk2
+          set -euo pipefail
+          for path in \
+            MdePkg/Library/UefiApplicationEntryPoint/UefiApplicationEntryPoint.inf \
+            MdePkg/Library/UefiLib/UefiLib.inf \
+            MdePkg/Library/UefiBootServicesTableLib/UefiBootServicesTableLib.inf \
+            MdePkg/Library/UefiRuntimeServicesTableLib/UefiRuntimeServicesTableLib.inf \
+            MdePkg/Library/UefiMemoryAllocationLib/UefiMemoryAllocationLib.inf \
+            MdePkg/Library/BaseMemoryLib/BaseMemoryLib.inf \
+            MdePkg/Library/BaseLib/BaseLib.inf \
+            MdePkg/Library/UefiDevicePathLib/UefiDevicePathLib.inf \
+            MdePkg/Library/BasePrintLib/BasePrintLib.inf \
+            MdePkg/Library/BaseDebugLibNull/BaseDebugLibNull.inf \
+            MdePkg/Library/BasePcdLibNull/BasePcdLibNull.inf
+          do
+            test -f "$path" || {
+              echo "Missing EDK II library INF: $path"
+              exit 1
+            }
+          done
 
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-
-          dsc = Path("WorkspacePkg/WorkspacePkg.dsc").read_text()
-
-          implementations = re.findall(
-              r'^\s*\w+\s*\|\s*([^#\s]+\.inf)',
-              dsc,
-              re.MULTILINE
-          )
-
-          missing = []
-
-          print("Checking library implementations:")
-
-          for implementation in implementations:
-              print("  " + implementation)
-
-              if not Path(implementation).is_file():
-                  missing.append(implementation)
-
-          if not Path("MdePkg/MdeLibs.dsc.inc").is_file():
-              missing.append("MdePkg/MdeLibs.dsc.inc")
-
-          if missing:
-              print("\nMissing implementations:")
-              for item in missing:
-                  print("  " + item)
-              raise SystemExit(1)
-
-          print("\nAll explicitly mapped libraries exist.")
-          PY
-
-      - name: Configure EDK II
-        shell: bash
+      - name: Build UEFI application
+        working-directory: edk2
         run: |
-          cd edk2
+          set -euo pipefail
+          . .venv/bin/activate
           source edksetup.sh
-
-      - name: Build workspace.efi
-        shell: bash
-        run: |
-          cd edk2
-          source edksetup.sh
-
           build \
             -p WorkspacePkg/WorkspacePkg.dsc \
             -m WorkspacePkg/Application/workspace.inf \
             -a X64 \
             -t GCC \
-            -b RELEASE
+            -b RELEASE \
+            -v
 
-      - name: Collect EFI application
-        run: |
-          mkdir -p output
-
-          cp edk2/Build/WorkspacePkg/RELEASE_GCC/X64/workspace.efi \
-            output/workspace.efi
-
-          ls -lh output/workspace.efi
+          mkdir -p ../output
+          cp Build/WorkspacePkg/RELEASE_GCC/X64/workspace.efi ../output/workspace.efi
 
       - name: Upload workspace.efi
         uses: actions/upload-artifact@v4
