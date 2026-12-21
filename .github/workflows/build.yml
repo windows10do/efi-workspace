@@ -99,6 +99,7 @@ jobs:
       - name: Prepare EDK II application package
         run: |
           mkdir -p edk2/WorkspacePkg/Application
+          mkdir -p edk2/WorkspacePkg/Include
 
           cp source/workspace.c \
             edk2/WorkspacePkg/Application/workspace.c
@@ -200,14 +201,13 @@ jobs:
 
           missing = []
 
-          for implementation in implementations:
-              if not Path(implementation).is_file():
-                  missing.append(implementation)
-
           print("Checking library implementations:")
 
           for implementation in implementations:
               print("  " + implementation)
+
+              if not Path(implementation).is_file():
+                  missing.append(implementation)
 
           if not Path("MdePkg/MdeLibs.dsc.inc").is_file():
               missing.append("MdePkg/MdeLibs.dsc.inc")
