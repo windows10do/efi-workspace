@@ -79,18 +79,20 @@ jobs:
 
           missing = []
 
-          for header in headers:
-              if not (include_dir / header).is_file():
-                  missing.append(header)
-
           print("Headers detected:")
+
           for header in headers:
               print("  " + header)
 
+              if not (include_dir / header).is_file():
+                  missing.append(header)
+
           if missing:
               print("\nMissing headers:")
+
               for header in missing:
                   print("  " + header)
+
               raise SystemExit(1)
 
           print("\nAll source headers were found.")
@@ -159,11 +161,31 @@ jobs:
             SUPPORTED_ARCHITECTURES = X64
             BUILD_TARGETS = RELEASE
 
-          !include MdePkg/MdeLibs.dsc.inc
+          [LibraryClasses]
+            UefiApplicationEntryPoint|MdePkg/Library/UefiApplicationEntryPoint/UefiApplicationEntryPoint.inf
+            UefiLib|MdePkg/Library/UefiLib/UefiLib.inf
+            UefiBootServicesTableLib|MdePkg/Library/UefiBootServicesTableLib/UefiBootServicesTableLib.inf
+            MemoryAllocationLib|MdePkg/Library/UefiMemoryAllocationLib/UefiMemoryAllocationLib.inf
+            BaseMemoryLib|MdePkg/Library/BaseMemoryLib/BaseMemoryLib.inf
+            BaseLib|MdePkg/Library/BaseLib/BaseLib.inf
+            DevicePathLib|MdePkg/Library/UefiDevicePathLib/UefiDevicePathLib.inf
+            PrintLib|MdePkg/Library/BasePrintLib/BasePrintLib.inf
+            DebugLib|MdePkg/Library/BaseDebugLibNull/BaseDebugLibNull.inf
+            PcdLib|MdePkg/Library/BasePcdLibNull/BasePcdLibNull.inf
+
+          [PcdsFixedAtBuild]
+            gEfiMdePkgTokenSpaceGuid.PcdDebugPropertyMask|0x0
+            gEfiMdePkgTokenSpaceGuid.PcdDebugPrintErrorLevel|0x80000000
 
           [Components]
             WorkspacePkg/Application/workspace.inf
           EOF
+
+      - name: Configure EDK II
+        shell: bash
+        run: |
+          cd edk2
+          source edksetup.sh
 
       - name: Build workspace.efi
         shell: bash
