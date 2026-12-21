@@ -165,6 +165,7 @@ jobs:
             UefiApplicationEntryPoint|MdePkg/Library/UefiApplicationEntryPoint/UefiApplicationEntryPoint.inf
             UefiLib|MdePkg/Library/UefiLib/UefiLib.inf
             UefiBootServicesTableLib|MdePkg/Library/UefiBootServicesTableLib/UefiBootServicesTableLib.inf
+            UefiRuntimeServicesTableLib|MdePkg/Library/UefiRuntimeServicesTableLib/UefiRuntimeServicesTableLib.inf
             MemoryAllocationLib|MdePkg/Library/UefiMemoryAllocationLib/UefiMemoryAllocationLib.inf
             BaseMemoryLib|MdePkg/Library/BaseMemoryLib/BaseMemoryLib.inf
             BaseLib|MdePkg/Library/BaseLib/BaseLib.inf
@@ -203,7 +204,7 @@ jobs:
               if not Path(implementation).is_file():
                   missing.append(implementation)
 
-          print("Checking explicit library implementations:")
+          print("Checking library implementations:")
 
           for implementation in implementations:
               print("  " + implementation)
