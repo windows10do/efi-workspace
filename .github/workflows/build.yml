@@ -48,8 +48,10 @@ jobs:
 
       - name: Clone EDK II
         run: |
-          git clone --depth 1 --recursive \
+          git clone --depth 1 \
             https://github.com/tianocore/edk2.git edk2
+
+          git -C edk2 submodule update --init --depth 1
 
       - name: Install EDK II Python requirements
         run: |
@@ -167,21 +169,20 @@ jobs:
         shell: bash
         run: |
           cd edk2
-
           source edksetup.sh
 
           build \
             -p WorkspacePkg/WorkspacePkg.dsc \
             -m WorkspacePkg/Application/workspace.inf \
             -a X64 \
-            -t GCC5 \
+            -t GCC \
             -b RELEASE
 
       - name: Collect EFI application
         run: |
           mkdir -p output
 
-          cp edk2/Build/WorkspacePkg/RELEASE_GCC5/X64/workspace.efi \
+          cp edk2/Build/WorkspacePkg/RELEASE_GCC/X64/workspace.efi \
             output/workspace.efi
 
           ls -lh output/workspace.efi
